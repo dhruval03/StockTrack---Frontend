@@ -1,17 +1,8 @@
 'use client'
 import { useEffect, useState, useCallback, useReducer } from 'react'
-import { Package, Plus, Edit3, Search, Filter, AlertTriangle, CheckCircle, ArrowUpDown, FileText, BarChart3, MapPin, RefreshCcw, Send, TrendingUp, Clock, Users, Truck, X, Loader2 } from 'lucide-react'
-
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-
-// Get auth headers
-const getHeaders = () => {
-  const token = localStorage.getItem('token');
-  return {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
-};
+import { Package, Edit3, Search, Filter, AlertTriangle, CheckCircle, MapPin, RefreshCcw, Send, TrendingUp, Clock, Users, Truck, X, Loader2 } from 'lucide-react'
+import { fetchAllWarehouses } from '@/app/lib/warehouseApi'
+import { getInventoryByWarehouse, adjustInventoryQuantity, fetchAllCategories } from '@/app/lib/inventoryApi'
 
 // Action types for reducer
 const ACTION_TYPES = {
@@ -40,6 +31,13 @@ const initialState = {
         categoryFilter: 'ALL',
         statusFilter: 'ALL'
     }
+}
+
+// Helper function
+const getItemStatus = (quantity, minStock) => {
+    if (quantity === 0) return 'Out of Stock'
+    if (quantity <= minStock) return 'Low Stock'
+    return 'In Stock'
 }
 
 // Reducer function
@@ -133,13 +131,6 @@ const inventoryReducer = (state, action) => {
     }
 }
 
-// Helper function
-const getItemStatus = (quantity, minStock) => {
-    if (quantity === 0) return 'Out of Stock'
-    if (quantity <= minStock) return 'Low Stock'
-    return 'In Stock'
-}
-
 export default function ManagerInventoryPage() {
     const [state, dispatch] = useReducer(inventoryReducer, initialState)
     const [currentWarehouse, setCurrentWarehouse] = useState(null)
@@ -165,8 +156,8 @@ export default function ManagerInventoryPage() {
 
     // Fetch initial data
     useEffect(() => {
-        fetchWarehouses()
-        fetchCategories()
+        fetchWarehousesData()
+        fetchCategoriesData()
     }, [])
 
     // Fetch inventory when warehouse changes
@@ -177,20 +168,9 @@ export default function ManagerInventoryPage() {
     }, [currentWarehouse])
 
     // Fetch warehouses
-    const fetchWarehouses = async () => {
+    const fetchWarehousesData = async () => {
         try {
-            const res = await fetch(`${BASE_URL}/warehouse/all`, {
-                headers: getHeaders(),
-            })
-            
-            if (!res.ok) {
-                const defaultWarehouse = { id: 1, name: 'Main Warehouse', location: 'Default Location' }
-                dispatch({ type: ACTION_TYPES.SET_WAREHOUSES, payload: [defaultWarehouse] })
-                setCurrentWarehouse(defaultWarehouse.id)
-                return
-            }
-            
-            const data = await res.json()
+            const data = await fetchAllWarehouses()
             
             if (!data || data.length === 0) {
                 const defaultWarehouse = { id: 1, name: 'Main Warehouse', location: 'Default Location' }
@@ -210,15 +190,9 @@ export default function ManagerInventoryPage() {
     }
 
     // Fetch categories
-    const fetchCategories = async () => {
+    const fetchCategoriesData = async () => {
         try {
-            const res = await fetch(`${BASE_URL}/category/all`, {
-                headers: getHeaders(),
-            })
-            
-            if (!res.ok) throw new Error('Failed to fetch categories')
-            
-            const data = await res.json()
+            const data = await fetchAllCategories()
             dispatch({ type: ACTION_TYPES.SET_CATEGORIES, payload: data.filter(cat => cat.status) })
         } catch (err) {
             console.error('Categories fetch error:', err)
@@ -231,13 +205,7 @@ export default function ManagerInventoryPage() {
         
         setLoading(true)
         try {
-            const res = await fetch(`${BASE_URL}/inventory/warehouse/${currentWarehouse}`, {
-                headers: getHeaders(),
-            })
-            
-            if (!res.ok) throw new Error('Failed to fetch inventory')
-            
-            const data = await res.json()
+            const data = await getInventoryByWarehouse(currentWarehouse)
             
             // Transform backend data to match frontend format
             const transformedInventory = data.map(item => ({
@@ -353,21 +321,12 @@ export default function ManagerInventoryPage() {
         try {
             const adjustment = stockAdjustment.type === 'receive' ? quantity : -quantity
             
-            const res = await fetch(`${BASE_URL}/inventory/adjust`, {
-                method: 'POST',
-                headers: getHeaders(),
-                body: JSON.stringify({
-                    warehouseId: currentWarehouse,
-                    inventoryId: selectedItem.id,
-                    quantity: adjustment,
-                    remarks: `${stockAdjustment.reference} - ${stockAdjustment.notes}`
-                })
+            await adjustInventoryQuantity({
+                warehouseId: currentWarehouse,
+                inventoryId: selectedItem.id,
+                quantity: adjustment,
+                remarks: `${stockAdjustment.reference} - ${stockAdjustment.notes}`
             })
-
-            if (!res.ok) {
-                const errorData = await res.json()
-                throw new Error(errorData.message || 'Failed to adjust stock')
-            }
 
             await fetchInventoryData() // Refresh inventory
 
@@ -403,26 +362,7 @@ export default function ManagerInventoryPage() {
         setProcessingAction(true)
 
         try {
-            // TODO: Replace with actual transfer API endpoint when available
-            // const res = await fetch(`${BASE_URL}/transfer/create`, {
-            //     method: 'POST',
-            //     headers: getHeaders(),
-            //     body: JSON.stringify({
-            //         inventoryId: selectedItem.id,
-            //         fromWarehouseId: currentWarehouse,
-            //         toWarehouseId: transferRequest.toWarehouseId,
-            //         quantity: quantity,
-            //         priority: transferRequest.priority,
-            //         notes: transferRequest.notes
-            //     })
-            // })
-
-            // if (!res.ok) {
-            //     const errorData = await res.json()
-            //     throw new Error(errorData.message || 'Failed to create transfer request')
-            // }
-
-            // Simulate transfer for now
+            // Simulate transfer for now (replace with actual API when available)
             const newTransfer = {
                 id: state.transfers.length + 1,
                 itemId: selectedItem.id,
@@ -464,70 +404,6 @@ export default function ManagerInventoryPage() {
         }
     }
 
-    // Handle transfer approval/rejection
-    const handleTransferAction = useCallback((transferId, action) => {
-        const transfer = state.transfers.find(t => t.id === transferId)
-        if (!transfer) return
-
-        if (action === 'approve') {
-            dispatch({
-                type: ACTION_TYPES.UPDATE_TRANSFER,
-                payload: {
-                    id: transferId,
-                    updates: {
-                        status: 'In Transit',
-                        eta: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-                    }
-                }
-            })
-            setSuccess('Transfer approved and in transit')
-        } else if (action === 'reject') {
-            // Release reserved stock
-            const item = state.inventory.find(i => i.id === transfer.itemId)
-            if (item) {
-                dispatch({
-                    type: ACTION_TYPES.UPDATE_ITEM,
-                    payload: {
-                        id: item.id,
-                        updates: {
-                            reserved: Math.max(0, (item.reserved || 0) - transfer.quantity),
-                            available: (item.available || item.quantity) + transfer.quantity
-                        }
-                    }
-                })
-            }
-            
-            dispatch({
-                type: ACTION_TYPES.DELETE_TRANSFER,
-                payload: transferId
-            })
-            setSuccess('Transfer request rejected')
-        } else if (action === 'complete') {
-            // Complete the transfer
-            const item = state.inventory.find(i => i.id === transfer.itemId)
-            if (item) {
-                dispatch({
-                    type: ACTION_TYPES.UPDATE_ITEM,
-                    payload: {
-                        id: item.id,
-                        updates: {
-                            quantity: Math.max(0, item.quantity - transfer.quantity),
-                            reserved: Math.max(0, (item.reserved || 0) - transfer.quantity),
-                            totalValue: Math.max(0, item.quantity - transfer.quantity) * item.unitPrice,
-                            status: getItemStatus(Math.max(0, item.quantity - transfer.quantity), item.minStock)
-                        }
-                    }
-                })
-            }
-            
-            dispatch({
-                type: ACTION_TYPES.DELETE_TRANSFER,
-                payload: transferId
-            })
-            setSuccess('Transfer completed successfully')
-        }
-    }, [state.transfers, state.inventory])
-
     // Handle filter changes
     const handleFilterChange = useCallback((filterName, value) => {
         dispatch({
@@ -562,21 +438,6 @@ export default function ManagerInventoryPage() {
             'bg-green-100 text-green-800'
         ]
         return colors[Math.abs(category.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0)) % colors.length]
-    }
-
-    const getTransferStatusBadge = (status) => {
-        switch (status) {
-            case 'In Transit':
-                return 'bg-blue-100 text-blue-800'
-            case 'Pending Approval':
-                return 'bg-yellow-100 text-yellow-800'
-            case 'Completed':
-                return 'bg-green-100 text-green-800'
-            case 'Rejected':
-                return 'bg-red-100 text-red-800'
-            default:
-                return 'bg-gray-100 text-gray-800'
-        }
     }
 
     const currentWarehouseName = state.warehouses.find(w => w.id === currentWarehouse)?.name || 'Warehouse'
@@ -631,9 +492,6 @@ export default function ManagerInventoryPage() {
                             >
                                 <RefreshCcw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
                             </button>
-                            <div className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-                                ● Live
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -797,59 +655,72 @@ export default function ManagerInventoryPage() {
                                                         <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold ${getCategoryBadgeClass(item.category)}`}>
                                                             {item.category}
                                                         </span>
-                                                        <span className="text-xs text-gray-600">{item.brand}</span>
+                                                        <span className="text-xs text-gray-500">{item.brand}</span>
                                                     </div>
                                                 </div>
                                             </div>
                                         </td>
                                         <td className="px-6 py-5">
-                                            <div className="text-gray-900 font-semibold flex items-center gap-2">
-                                                <MapPin className="w-4 h-4 text-blue-600" />
-                                                {item.location}
+                                            <div className="flex items-center gap-2">
+                                                <MapPin className="w-4 h-4 text-gray-400" />
+                                                <span className="text-sm text-gray-600">{item.location}</span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-5">
-                                            <div className="space-y-1">
-                                                <div className="text-gray-900 font-semibold">Total: {item.quantity}</div>
-                                                <div className="text-sm text-green-600">Available: {item.available || item.quantity}</div>
+                                            <div className="space-y-1.5">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-sm font-semibold text-gray-900">Qty: {item.quantity}</span>
+                                                    <span className="text-xs text-gray-500">{item.unit}</span>
+                                                </div>
+                                                <div className="text-xs text-gray-600">
+                                                    Available: <span className="font-medium text-green-600">{item.available}</span>
+                                                </div>
                                                 {item.reserved > 0 && (
-                                                    <div className="text-sm text-blue-600">Reserved: {item.reserved}</div>
+                                                    <div className="text-xs text-gray-600">
+                                                        Reserved: <span className="font-medium text-blue-600">{item.reserved}</span>
+                                                    </div>
                                                 )}
-                                                <div className="text-xs text-gray-600">Min: {item.minStock}</div>
+                                                <div className="text-xs text-gray-500">
+                                                    Min: {item.minStock} / Max: {item.maxStock}
+                                                </div>
                                             </div>
                                         </td>
                                         <td className="px-6 py-5">
                                             <div className="space-y-1">
-                                                <div className="text-gray-900 font-semibold">₹{item.totalValue.toFixed(2)}</div>
-                                                <div className="text-xs text-gray-600">Unit: ₹{item.unitPrice.toFixed(2)}</div>
+                                                <div className="text-sm font-semibold text-gray-900">
+                                                    ₹{item.totalValue.toFixed(2)}
+                                                </div>
+                                                <div className="text-xs text-gray-600">
+                                                    Unit: ₹{item.unitPrice.toFixed(2)}
+                                                </div>
                                             </div>
                                         </td>
                                         <td className="px-6 py-5">
-                                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${getStatusBadgeClass(item.status)}`}>
+                                            <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold ${getStatusBadgeClass(item.status)}`}>
                                                 {item.status}
                                             </span>
                                         </td>
                                         <td className="px-6 py-5">
-                                            <div className="flex items-center space-x-2">
+                                            <div className="flex items-center gap-2">
                                                 <button
                                                     onClick={() => {
                                                         setSelectedItem(item)
                                                         setShowStockModal(true)
                                                     }}
-                                                    className="p-2.5 text-blue-600 hover:bg-blue-100 rounded-lg transition-all hover:scale-105"
-                                                    title="Stock Adjustment"
+                                                    className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
+                                                    title="Adjust Stock"
                                                 >
-                                                    <ArrowUpDown className="w-4 h-4" />
+                                                    <Edit3 className="w-4 h-4" />
                                                 </button>
                                                 <button
                                                     onClick={() => {
                                                         setSelectedItem(item)
                                                         setShowTransferModal(true)
                                                     }}
-                                                    className="p-2.5 text-purple-600 hover:bg-purple-100 rounded-lg transition-all hover:scale-105"
+                                                    className="p-2 text-purple-600 hover:bg-purple-50 rounded-lg transition-all"
                                                     title="Request Transfer"
                                                 >
-                                                    <Send className="w-4 h-4" />
+                                                    <Truck className="w-4 h-4" />
                                                 </button>
                                             </div>
                                         </td>
@@ -857,17 +728,12 @@ export default function ManagerInventoryPage() {
                                 ))}
                             </tbody>
                         </table>
-
+                        
                         {filteredInventory().length === 0 && (
                             <div className="text-center py-16">
-                                <Package className="w-20 h-20 text-gray-400 mx-auto mb-6" />
-                                <h3 className="text-xl font-semibold text-gray-900 mb-3">No inventory items found</h3>
-                                <p className="text-gray-600 text-base">
-                                    {state.filters.searchTerm || state.filters.categoryFilter !== 'ALL' || state.filters.statusFilter !== 'ALL'
-                                        ? 'Try adjusting your search or filters'
-                                        : 'No items in this warehouse'
-                                    }
-                                </p>
+                                <Package className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+                                <p className="text-gray-500 text-lg">No items found</p>
+                                <p className="text-gray-400 text-sm mt-2">Try adjusting your filters</p>
                             </div>
                         )}
                     </div>
@@ -877,130 +743,130 @@ export default function ManagerInventoryPage() {
             {/* Stock Adjustment Modal */}
             {showStockModal && selectedItem && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-xl w-full max-w-lg shadow-xl">
-                        <div className="p-8">
-                            <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-                                <ArrowUpDown className="w-6 h-6 text-blue-600" />
-                                Stock Adjustment
-                            </h2>
-
-                            <div className="bg-gray-50 p-4 rounded-lg mb-6 border border-gray-200">
-                                <div className="flex items-center gap-3 mb-2">
-                                    <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-emerald-500 text-white rounded-full flex items-center justify-center font-semibold">
-                                        {selectedItem.name.charAt(0).toUpperCase()}
-                                    </div>
-                                    <div>
-                                        <div className="font-semibold text-gray-900">{selectedItem.name}</div>
-                                        <div className="text-sm text-gray-600">SKU: {selectedItem.sku}</div>
-                                    </div>
-                                </div>
-                                <div className="text-sm text-gray-600">
-                                    Current Stock: <span className="font-semibold text-gray-900">{selectedItem.quantity}</span> • 
-                                    Available: <span className="font-semibold text-green-600">{selectedItem.available || selectedItem.quantity}</span>
-                                </div>
-                            </div>
-
-                            <div className="space-y-4">
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        Adjustment Type
-                                    </label>
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <button
-                                            onClick={() => setStockAdjustment({...stockAdjustment, type: 'receive'})}
-                                            className={`p-3 rounded-lg border-2 transition-all ${
-                                                stockAdjustment.type === 'receive' 
-                                                    ? 'border-green-500 bg-green-50 text-green-700' 
-                                                    : 'border-gray-300 hover:border-green-300'
-                                            }`}
-                                        >
-                                            <Plus className="w-5 h-5 mx-auto mb-1" />
-                                            <div className="text-sm font-semibold">Receive</div>
-                                        </button>
-                                        <button
-                                            onClick={() => setStockAdjustment({...stockAdjustment, type: 'issue'})}
-                                            className={`p-3 rounded-lg border-2 transition-all ${
-                                                stockAdjustment.type === 'issue' 
-                                                    ? 'border-red-500 bg-red-50 text-red-700' 
-                                                    : 'border-gray-300 hover:border-red-300'
-                                            }`}
-                                        >
-                                            <ArrowUpDown className="w-5 h-5 mx-auto mb-1" />
-                                            <div className="text-sm font-semibold">Issue</div>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        Quantity
-                                    </label>
-                                    <input
-                                        type="number"
-                                        placeholder="Enter quantity"
-                                        value={stockAdjustment.quantity}
-                                        onChange={(e) => setStockAdjustment({...stockAdjustment, quantity: e.target.value})}
-                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                                        required
-                                        min="1"
-                                        max={stockAdjustment.type === 'issue' ? selectedItem.available || selectedItem.quantity : undefined}
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        Reference Number
-                                    </label>
-                                    <input
-                                        type="text"
-                                        placeholder="PO/SO/ADJ-XXXXX"
-                                        value={stockAdjustment.reference}
-                                        onChange={(e) => setStockAdjustment({...stockAdjustment, reference: e.target.value})}
-                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                                        required
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        Notes (Optional)
-                                    </label>
-                                    <textarea
-                                        placeholder="Add any notes about this adjustment"
-                                        value={stockAdjustment.notes}
-                                        onChange={(e) => setStockAdjustment({...stockAdjustment, notes: e.target.value})}
-                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all resize-none"
-                                        rows="3"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="flex gap-4 pt-6">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+                        <div className="p-6 border-b border-gray-200">
+                            <div className="flex items-center justify-between mb-2">
+                                <h3 className="text-2xl font-bold text-gray-900">Adjust Stock</h3>
                                 <button
                                     onClick={() => {
                                         setShowStockModal(false)
                                         setStockAdjustment({ type: 'receive', quantity: '', reference: '', notes: '' })
                                     }}
-                                    disabled={processingAction}
-                                    className="flex-1 px-6 py-3 border border-gray-300 text-gray-900 rounded-lg hover:bg-gray-50 transition-all font-medium disabled:opacity-50"
+                                    className="p-2 hover:bg-gray-100 rounded-lg transition-all"
                                 >
-                                    Cancel
-                                </button>
-                                <button
-                                    onClick={handleStockAdjustment}
-                                    disabled={!stockAdjustment.quantity || !stockAdjustment.reference || processingAction}
-                                    className="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-all font-medium shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                                >
-                                    {processingAction ? (
-                                        <>
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                            Processing...
-                                        </>
-                                    ) : (
-                                        <>{stockAdjustment.type === 'receive' ? 'Receive Stock' : 'Issue Stock'}</>
-                                    )}
+                                    <X className="w-5 h-5 text-gray-500" />
                                 </button>
                             </div>
+                            <p className="text-sm text-gray-600">{selectedItem.name} ({selectedItem.sku})</p>
+                        </div>
+
+                        <div className="p-6 space-y-5">
+                            <div className="bg-blue-50 rounded-lg p-4 border border-blue-100">
+                                <div className="grid grid-cols-2 gap-4 text-sm">
+                                    <div>
+                                        <p className="text-gray-600 mb-1">Current Stock</p>
+                                        <p className="text-xl font-bold text-gray-900">{selectedItem.quantity}</p>
+                                    </div>
+                                    <div>
+                                        <p className="text-gray-600 mb-1">Available</p>
+                                        <p className="text-xl font-bold text-green-600">{selectedItem.available}</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Adjustment Type *
+                                </label>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <button
+                                        onClick={() => setStockAdjustment({ ...stockAdjustment, type: 'receive' })}
+                                        className={`px-4 py-3 rounded-lg font-medium transition-all ${
+                                            stockAdjustment.type === 'receive'
+                                                ? 'bg-green-600 text-white'
+                                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                        }`}
+                                    >
+                                        Receive
+                                    </button>
+                                    <button
+                                        onClick={() => setStockAdjustment({ ...stockAdjustment, type: 'issue' })}
+                                        className={`px-4 py-3 rounded-lg font-medium transition-all ${
+                                            stockAdjustment.type === 'issue'
+                                                ? 'bg-orange-600 text-white'
+                                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                        }`}
+                                    >
+                                        Issue
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Quantity *
+                                </label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    value={stockAdjustment.quantity}
+                                    onChange={(e) => setStockAdjustment({ ...stockAdjustment, quantity: e.target.value })}
+                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                    placeholder="Enter quantity"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Reference/Invoice No. *
+                                </label>
+                                <input
+                                    type="text"
+                                    value={stockAdjustment.reference}
+                                    onChange={(e) => setStockAdjustment({ ...stockAdjustment, reference: e.target.value })}
+                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                    placeholder="PO-12345 or INV-67890"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Notes
+                                </label>
+                                <textarea
+                                    value={stockAdjustment.notes}
+                                    onChange={(e) => setStockAdjustment({ ...stockAdjustment, notes: e.target.value })}
+                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                                    rows={3}
+                                    placeholder="Additional notes..."
+                                />
+                            </div>
+                        </div>
+
+                        <div className="p-6 border-t border-gray-200 flex gap-3">
+                            <button
+                                onClick={() => {
+                                    setShowStockModal(false)
+                                    setStockAdjustment({ type: 'receive', quantity: '', reference: '', notes: '' })
+                                }}
+                                className="flex-1 px-6 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium transition-all"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={handleStockAdjustment}
+                                disabled={processingAction}
+                                className="flex-1 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                            >
+                                {processingAction ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        Processing...
+                                    </>
+                                ) : (
+                                    'Confirm Adjustment'
+                                )}
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -1009,127 +875,134 @@ export default function ManagerInventoryPage() {
             {/* Transfer Request Modal */}
             {showTransferModal && selectedItem && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-xl w-full max-w-lg shadow-xl">
-                        <div className="p-8">
-                            <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-                                <Send className="w-6 h-6 text-blue-600" />
-                                Request Transfer
-                            </h2>
-
-                            <div className="bg-gray-50 p-4 rounded-lg mb-6 border border-gray-200">
-                                <div className="flex items-center gap-3 mb-2">
-                                    <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-emerald-500 text-white rounded-full flex items-center justify-center font-semibold">
-                                        {selectedItem.name.charAt(0).toUpperCase()}
-                                    </div>
-                                    <div>
-                                        <div className="font-semibold text-gray-900">{selectedItem.name}</div>
-                                        <div className="text-sm text-gray-600">SKU: {selectedItem.sku}</div>
-                                    </div>
-                                </div>
-                                <div className="text-sm text-gray-600">
-                                    Available for Transfer: <span className="font-semibold text-green-600">{selectedItem.available || selectedItem.quantity}</span>
-                                </div>
-                            </div>
-
-                            <div className="space-y-4">
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        To Warehouse
-                                    </label>
-                                    <select
-                                        value={transferRequest.toWarehouseId}
-                                        onChange={(e) => setTransferRequest({...transferRequest, toWarehouseId: e.target.value})}
-                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                                    >
-                                        <option value="">Select warehouse</option>
-                                        {state.warehouses.filter(w => w.id !== currentWarehouse).map(wh => (
-                                            <option key={wh.id} value={wh.id}>{wh.name} - {wh.location}</option>
-                                        ))}
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        Quantity to Transfer
-                                    </label>
-                                    <input
-                                        type="number"
-                                        placeholder="Enter quantity"
-                                        value={transferRequest.quantity}
-                                        onChange={(e) => setTransferRequest({...transferRequest, quantity: e.target.value})}
-                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                                        required
-                                        min="1"
-                                        max={selectedItem.available || selectedItem.quantity}
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        Priority Level
-                                    </label>
-                                    <div className="grid grid-cols-3 gap-2">
-                                        {['low', 'normal', 'high'].map((priority) => (
-                                            <button
-                                                key={priority}
-                                                onClick={() => setTransferRequest({...transferRequest, priority})}
-                                                className={`p-2 rounded-lg border-2 transition-all text-sm font-semibold capitalize ${
-                                                    transferRequest.priority === priority
-                                                        ? priority === 'high'
-                                                            ? 'border-red-500 bg-red-50 text-red-700'
-                                                            : priority === 'normal'
-                                                            ? 'border-yellow-500 bg-yellow-50 text-yellow-700'
-                                                            : 'border-green-500 bg-green-50 text-green-700'
-                                                        : 'border-gray-300 hover:border-blue-500'
-                                                }`}
-                                            >
-                                                {priority}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-900 mb-3">
-                                        Reason for Transfer
-                                    </label>
-                                    <textarea
-                                        placeholder="Explain why this transfer is needed"
-                                        value={transferRequest.notes}
-                                        onChange={(e) => setTransferRequest({...transferRequest, notes: e.target.value})}
-                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all resize-none"
-                                        rows="3"
-                                        required
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="flex gap-4 pt-6">
+                    <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+                        <div className="p-6 border-b border-gray-200">
+                            <div className="flex items-center justify-between mb-2">
+                                <h3 className="text-2xl font-bold text-gray-900">Request Transfer</h3>
                                 <button
                                     onClick={() => {
                                         setShowTransferModal(false)
                                         setTransferRequest({ toWarehouseId: '', quantity: '', priority: 'normal', notes: '' })
                                     }}
-                                    disabled={processingAction}
-                                    className="flex-1 px-6 py-3 border border-gray-300 text-gray-900 rounded-lg hover:bg-gray-50 transition-all font-medium disabled:opacity-50"
+                                    className="p-2 hover:bg-gray-100 rounded-lg transition-all"
                                 >
-                                    Cancel
-                                </button>
-                                <button
-                                    onClick={handleTransferRequest}
-                                    disabled={!transferRequest.quantity || !transferRequest.notes || !transferRequest.toWarehouseId || processingAction}
-                                    className="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-all font-medium shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                                >
-                                    {processingAction ? (
-                                        <>
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                            Submitting...
-                                        </>
-                                    ) : (
-                                        <>Submit Request</>
-                                    )}
+                                    <X className="w-5 h-5 text-gray-500" />
                                 </button>
                             </div>
+                            <p className="text-sm text-gray-600">{selectedItem.name} ({selectedItem.sku})</p>
+                        </div>
+
+                        <div className="p-6 space-y-5">
+                            <div className="bg-purple-50 rounded-lg p-4 border border-purple-100">
+                                <div className="grid grid-cols-2 gap-4 text-sm">
+                                    <div>
+                                        <p className="text-gray-600 mb-1">Available Stock</p>
+                                        <p className="text-xl font-bold text-green-600">{selectedItem.available}</p>
+                                    </div>
+                                    <div>
+                                        <p className="text-gray-600 mb-1">From Location</p>
+                                        <p className="text-sm font-semibold text-gray-900">{currentWarehouseName}</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    To Warehouse *
+                                </label>
+                                <select
+                                    value={transferRequest.toWarehouseId}
+                                    onChange={(e) => setTransferRequest({ ...transferRequest, toWarehouseId: e.target.value })}
+                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                >
+                                    <option value="">Select warehouse</option>
+                                    {state.warehouses
+                                        .filter(wh => wh.id !== currentWarehouse)
+                                        .map(wh => (
+                                            <option key={wh.id} value={wh.id}>
+                                                {wh.name}
+                                            </option>
+                                        ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Quantity *
+                                </label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max={selectedItem.available}
+                                    value={transferRequest.quantity}
+                                    onChange={(e) => setTransferRequest({ ...transferRequest, quantity: e.target.value })}
+                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                    placeholder="Enter quantity"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Priority
+                                </label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {['normal', 'high', 'urgent'].map(priority => (
+                                        <button
+                                            key={priority}
+                                            onClick={() => setTransferRequest({ ...transferRequest, priority })}
+                                            className={`px-4 py-2 rounded-lg font-medium text-sm transition-all capitalize ${
+                                                transferRequest.priority === priority
+                                                    ? 'bg-purple-600 text-white'
+                                                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                            }`}
+                                        >
+                                            {priority}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Reason for Transfer *
+                                </label>
+                                <textarea
+                                    value={transferRequest.notes}
+                                    onChange={(e) => setTransferRequest({ ...transferRequest, notes: e.target.value })}
+                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                                    rows={3}
+                                    placeholder="Explain why this transfer is needed..."
+                                />
+                            </div>
+                        </div>
+
+                        <div className="p-6 border-t border-gray-200 flex gap-3">
+                            <button
+                                onClick={() => {
+                                    setShowTransferModal(false)
+                                    setTransferRequest({ toWarehouseId: '', quantity: '', priority: 'normal', notes: '' })
+                                }}
+                                className="flex-1 px-6 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium transition-all"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={handleTransferRequest}
+                                disabled={processingAction}
+                                className="flex-1 px-6 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                            >
+                                {processingAction ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        Submitting...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Send className="w-4 h-4" />
+                                        Submit Request
+                                    </>
+                                )}
+                            </button>
                         </div>
                     </div>
                 </div>

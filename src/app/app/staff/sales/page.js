@@ -1,11 +1,15 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Toaster, toast } from 'sonner';
+import { toast } from 'sonner';
 import {
   ShoppingCart, Search, Plus, Minus, Trash2, Package,
   CreditCard, IndianRupee, Percent, Barcode,
   Check, XCircle, RotateCcw, RefreshCw, Loader2, AlertCircle
 } from 'lucide-react';
+
+// Import the sales API
+import { createSale, getSalesStats } from '@/app/lib/salesApi';
+import { getMyWarehouse, getMyWarehouseInventory } from '@/app/lib/staffApi';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
@@ -27,13 +31,13 @@ export default function StaffSalesPage() {
   const [discount, setDiscount] = useState(0);
   const [discountType, setDiscountType] = useState('percentage');
   const [paymentMethod, setPaymentMethod] = useState('cash');
-  const [salesHistory, setSalesHistory] = useState([]);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedWarehouse, setSelectedWarehouse] = useState(null);
-  const [warehouses, setWarehouses] = useState([]);
   const [processingCheckout, setProcessingCheckout] = useState(false);
+  const [statsData, setStatsData] = useState(null);
+  const [myWarehouse, setMyWarehouse] = useState(null);
+  const [toastShown, setToastShown] = useState(false);
   
   const [customerInfo, setCustomerInfo] = useState({
     name: '',
@@ -42,59 +46,31 @@ export default function StaffSalesPage() {
     address: ''
   });
 
-  // Fetch warehouses on mount
+  // Fetch warehouse on mount
   useEffect(() => {
-    fetchWarehouses();
+    fetchWarehouseData();
   }, []);
 
-  // Fetch products when warehouse is selected
+  // Fetch products and stats when warehouse is loaded
   useEffect(() => {
-    if (selectedWarehouse) {
+    if (myWarehouse) {
       fetchInventoryData();
       fetchCategories();
+      fetchSalesStatistics();
     }
-  }, [selectedWarehouse]);
+  }, [myWarehouse]);
 
-  const fetchWarehouses = async () => {
+  const fetchWarehouseData = async () => {
     try {
-      const res = await fetch(`${BASE_URL}/warehouse/all`, {
-        headers: getHeaders(),
+      const warehouse = await getMyWarehouse();
+      setMyWarehouse(warehouse);
+      toast.success(`Connected to ${warehouse.name}`, {
+        description: warehouse.location
       });
-      
-      if (!res.ok) {
-        // If warehouse endpoint doesn't exist, create a default warehouse
-        console.warn('Warehouse endpoint not available, using default');
-        const defaultWarehouse = { id: 1, name: 'Main Warehouse', location: 'Default Location' };
-        setWarehouses([defaultWarehouse]);
-        setSelectedWarehouse(defaultWarehouse.id);
-        return;
-      }
-      
-      const data = await res.json();
-      
-      if (!data || data.length === 0) {
-        // Create default warehouse if none exist
-        const defaultWarehouse = { id: 1, name: 'Main Warehouse', location: 'Default Location' };
-        setWarehouses([defaultWarehouse]);
-        setSelectedWarehouse(defaultWarehouse.id);
-        toast.info('Using default warehouse');
-        return;
-      }
-      
-      setWarehouses(data);
-      
-      // Auto-select first warehouse if available
-      if (data.length > 0 && !selectedWarehouse) {
-        setSelectedWarehouse(data[0].id);
-      }
     } catch (err) {
       console.error('Warehouse fetch error:', err);
-      // Use default warehouse on error
-      const defaultWarehouse = { id: 1, name: 'Main Warehouse', location: 'Default Location' };
-      setWarehouses([defaultWarehouse]);
-      setSelectedWarehouse(defaultWarehouse.id);
-      toast.warning('Using default warehouse', {
-        description: 'Could not connect to server'
+      toast.error('Failed to load warehouse', {
+        description: 'You may not be assigned to a warehouse. Contact admin.'
       });
     }
   };
@@ -104,13 +80,12 @@ export default function StaffSalesPage() {
       const res = await fetch(`${BASE_URL}/category/all`, {
         headers: getHeaders(),
       });
-      
+
       if (!res.ok) throw new Error('Failed to fetch categories');
-      
+
       const data = await res.json();
       const activeCategories = data.filter(cat => cat.status);
-      
-      // Format categories for UI
+
       const formattedCategories = [
         { id: 'all', name: 'All Products', icon: '📦' },
         ...activeCategories.map(cat => ({
@@ -119,11 +94,10 @@ export default function StaffSalesPage() {
           icon: getCategoryIcon(cat.name)
         }))
       ];
-      
+
       setCategories(formattedCategories);
     } catch (err) {
       console.error('Error fetching categories:', err);
-      // Use default categories if fetch fails
       setCategories([
         { id: 'all', name: 'All Products', icon: '📦' },
         { id: 'mobiles', name: 'Mobiles', icon: '📱' },
@@ -145,76 +119,71 @@ export default function StaffSalesPage() {
       'computers': '💻',
       'laptop': '💻'
     };
-    
+
     const key = categoryName.toLowerCase();
     return iconMap[key] || '📦';
   };
 
   const fetchInventoryData = async () => {
-    if (!selectedWarehouse) return;
-    
     setLoading(true);
     try {
-      const res = await fetch(`${BASE_URL}/inventory/warehouse/${selectedWarehouse}`, {
-        headers: getHeaders(),
-      });
-      
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}: Failed to fetch inventory`);
-      }
-      
-      const data = await res.json();
-      
-      if (!data || data.length === 0) {
-        toast.info('No inventory found in this warehouse', {
-          description: 'Add products to get started'
-        });
-        setProducts([]);
-        setLoading(false);
-        return;
-      }
-      
-      // Transform backend data to match frontend format
-      const transformedProducts = data.map(item => ({
-        id: item.inventory.id,
-        name: item.inventory.name,
-        brand: item.inventory.brand || 'Generic',
-        category: item.inventory.categoryId,
-        categoryName: item.inventory.category?.name?.toLowerCase() || 'other',
-        categoryId: item.inventory.categoryId,
-        sku: item.inventory.sku,
-        price: parseFloat(item.inventory.sellingPrice),
-        purchasePrice: parseFloat(item.inventory.purchasePrice),
-        stock: item.quantity,
-        warehouseInventoryId: item.id,
+      const data = await getMyWarehouseInventory();
+
+      // Data is already filtered by backend for staff's warehouse
+      const transformedProducts = data.inventory.map(item => ({
+        id: item.id,
+        name: item.name,
+        brand: item.brand,
+        category: item.categoryId,
+        categoryName: item.categoryName?.toLowerCase() || 'other',
+        sku: item.sku,
+        price: item.sellingPrice,
+        purchasePrice: item.purchasePrice,
+        stock: item.stock,
+        warehouseInventoryId: item.warehouseInventoryId,
         warehouseId: item.warehouseId,
-        image: getCategoryIcon(item.inventory.category?.name || ''),
-        description: item.inventory.description || 'No description available',
-        unit: item.inventory.unit || 'pcs',
-        color: item.inventory.color || null,
-        storage: item.inventory.storage || null,
-        ram: item.inventory.ram || null,
-        size: item.inventory.size || null,
-        capacity: item.inventory.capacity || null,
+        description: item.description || 'No description available',
+        unit: item.unit || 'pcs',
+        color: item.color,
+        storage: item.storage,
+        ram: item.ram,
+        size: item.size,
+        capacity: item.capacity,
+        image: getCategoryIcon(item.categoryName || ''),
       }));
-      
+
       setProducts(transformedProducts);
-      toast.success(`Loaded ${transformedProducts.length} products`);
-      setLoading(false);
+
+      toast.dismiss('inventory-load');
+    toast.success(`Loaded ${transformedProducts.length} products`, { id: 'inventory-load' });
     } catch (err) {
       console.error('Inventory fetch error:', err);
       toast.error('Failed to load inventory', {
-        description: err.message || 'Please check your connection and try again'
+        description: err.message
       });
-      setLoading(false);
       setProducts([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchSalesStatistics = async () => {
+    if (!myWarehouse) return;
+
+    try {
+      const stats = await getSalesStats({ warehouseId: myWarehouse.id });
+      setStatsData(stats);
+    } catch (err) {
+      console.error('Error fetching sales stats:', err);
+      // Don't show error toast for stats - it's not critical
+      setStatsData(null);
     }
   };
 
   const addToCart = (product) => {
     const currentProduct = products.find(p => p.id === product.id);
     const existingItem = cart.find(item => item.id === product.id);
-    
+
     if (existingItem) {
       if (existingItem.quantity < currentProduct.stock) {
         setCart(cart.map(item =>
@@ -246,7 +215,7 @@ export default function StaffSalesPage() {
 
   const updateQuantity = (productId, newQuantity) => {
     const product = products.find(p => p.id === productId);
-    
+
     if (newQuantity === 0) {
       removeFromCart(productId);
     } else if (newQuantity <= product.stock) {
@@ -309,19 +278,18 @@ export default function StaffSalesPage() {
   };
 
   const completeSale = async () => {
-    if (!selectedWarehouse) {
-      toast.error('No warehouse selected', {
-        description: 'Please select a warehouse first'
+    if (!myWarehouse) {
+      toast.error('Warehouse not loaded', {
+        description: 'Please refresh the page'
       });
       return;
     }
 
     setProcessingCheckout(true);
-    
+
     try {
-      // Prepare sale data for backend
       const saleData = {
-        warehouseId: selectedWarehouse,
+        warehouseId: myWarehouse.id,
         items: cart.map(item => ({
           inventoryId: item.id,
           quantity: item.quantity,
@@ -330,66 +298,37 @@ export default function StaffSalesPage() {
         })),
         subtotal: calculateSubtotal(),
         discount: calculateDiscount(),
-        discountType: discountType,
+        discountType: discountType.toUpperCase(),
         discountValue: discount,
         tax: calculateTax(),
         total: calculateTotal(),
-        paymentMethod,
+        paymentMethod: paymentMethod.toUpperCase(),
         customerName: customerInfo.name || null,
         customerPhone: customerInfo.phone || null,
         customerEmail: customerInfo.email || null,
         customerAddress: customerInfo.address || null,
-        remarks: `Sale completed via POS terminal`
+        remarks: `Sale completed at ${myWarehouse.name}`
       };
 
-      // TODO: Uncomment when backend endpoint is ready
-      // const res = await fetch(`${BASE_URL}/sales/create`, {
-      //   method: 'POST',
-      //   headers: getHeaders(),
-      //   body: JSON.stringify(saleData),
-      // });
+      const result = await createSale(saleData);
 
-      // if (!res.ok) {
-      //   const error = await res.json();
-      //   throw new Error(error.message || 'Failed to complete sale');
-      // }
-
-      // const result = await res.json();
-      
-      // Simulate success for now (remove when backend is ready)
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
       toast.success('Sale completed successfully!', {
-        description: `Total: ₹${calculateTotal().toLocaleString('en-IN', {maximumFractionDigits: 2})} | Payment: ${paymentMethod.toUpperCase()}`,
+        description: `Sale #${result.sale.saleNumber} | Total: ₹${calculateTotal().toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
         duration: 5000
       });
-      
-      // Add to local sales history
-      setSalesHistory(prev => [{
-        id: Date.now(),
-        items: cart.map(item => ({
-          ...item,
-          soldAt: new Date().toISOString()
-        })),
-        subtotal: calculateSubtotal(),
-        discount: calculateDiscount(),
-        tax: calculateTax(),
-        total: calculateTotal(),
-        paymentMethod,
-        customer: customerInfo,
-        timestamp: new Date().toISOString()
-      }, ...prev]);
-      
-      // Refresh inventory to reflect updated stock
+
+      // Refresh inventory and stats
       await fetchInventoryData();
-      
+      await fetchSalesStatistics();
+
       // Reset form
       clearCart();
       setShowCheckout(false);
       setShowCustomerForm(false);
       setPaymentMethod('cash');
-      
+
     } catch (err) {
+      console.error('Sale error:', err);
       toast.error('Failed to complete sale', {
         description: err.message
       });
@@ -401,8 +340,8 @@ export default function StaffSalesPage() {
   const filteredProducts = products.filter(product => {
     const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;
     const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         product.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         product.brand.toLowerCase().includes(searchQuery.toLowerCase());
+      product.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      product.brand.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCategory && matchesSearch;
   });
 
@@ -411,13 +350,10 @@ export default function StaffSalesPage() {
     subtotal: calculateSubtotal(),
     discount: calculateDiscount(),
     total: calculateTotal(),
-    totalSales: salesHistory.length,
-    totalRevenue: salesHistory.reduce((sum, sale) => sum + sale.total, 0)
   };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-indigo-50 to-purple-50">
-      
       {/* Header */}
       <div className="bg-white/80 backdrop-blur-sm border-b border-gray-200/50 sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -428,13 +364,15 @@ export default function StaffSalesPage() {
               </div>
               <div>
                 <h1 className="text-3xl font-bold text-black">Sales Terminal</h1>
-                <p className="text-base text-gray-600 mt-1">Process customer purchases and manage sales</p>
+                <p className="text-base text-gray-600 mt-1">
+                  {myWarehouse ? `${myWarehouse.name} - ${myWarehouse.location}` : 'Loading...'}
+                </p>
               </div>
             </div>
             <div className="flex items-center space-x-4">
               <div className="text-right">
                 <p className="text-sm text-gray-600">Current Sale</p>
-                <p className="text-2xl font-bold text-indigo-600">₹{salesStats.total.toLocaleString('en-IN', {maximumFractionDigits: 2})}</p>
+                <p className="text-2xl font-bold text-indigo-600">₹{salesStats.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
               </div>
               <button
                 onClick={fetchInventoryData}
@@ -447,38 +385,20 @@ export default function StaffSalesPage() {
             </div>
           </div>
 
-          {/* Warehouse Selection */}
-          {warehouses.length > 0 && (
-            <div className="mt-4 flex items-center space-x-3">
-              <label className="text-sm font-medium text-gray-700">Warehouse:</label>
-              <select
-                value={selectedWarehouse || ''}
-                onChange={(e) => setSelectedWarehouse(parseInt(e.target.value))}
-                className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-              >
-                {warehouses.map(wh => (
-                  <option key={wh.id} value={wh.id}>
-                    {wh.name} - {wh.location}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
           {/* Sales Stats Bar */}
-          {salesHistory.length > 0 && (
+          {statsData && (
             <div className="mt-4 grid grid-cols-3 gap-4">
               <div className="bg-green-50 rounded-lg p-3">
                 <p className="text-xs text-green-600 font-medium">Total Sales</p>
-                <p className="text-xl font-bold text-green-700">{salesStats.totalSales}</p>
+                <p className="text-xl font-bold text-green-700">{statsData.totalSales}</p>
               </div>
               <div className="bg-blue-50 rounded-lg p-3">
                 <p className="text-xs text-blue-600 font-medium">Total Revenue</p>
-                <p className="text-xl font-bold text-blue-700">₹{salesStats.totalRevenue.toLocaleString('en-IN', {maximumFractionDigits: 0})}</p>
+                <p className="text-xl font-bold text-blue-700">₹{statsData.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
               </div>
               <div className="bg-purple-50 rounded-lg p-3">
                 <p className="text-xs text-purple-600 font-medium">Items Sold</p>
-                <p className="text-xl font-bold text-purple-700">{salesHistory.reduce((sum, sale) => sum + sale.items.reduce((s, i) => s + i.quantity, 0), 0)}</p>
+                <p className="text-xl font-bold text-purple-700">{statsData.totalItemsSold || 0}</p>
               </div>
             </div>
           )}
@@ -502,10 +422,6 @@ export default function StaffSalesPage() {
                     className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                   />
                 </div>
-                <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-all flex items-center space-x-2">
-                  <Barcode className="w-4 h-4" />
-                  <span>Scan Barcode</span>
-                </button>
               </div>
 
               {/* Category Filters */}
@@ -515,11 +431,10 @@ export default function StaffSalesPage() {
                     <button
                       key={category.id}
                       onClick={() => setSelectedCategory(category.id)}
-                      className={`px-4 py-2 rounded-lg transition-all flex items-center space-x-2 ${
-                        selectedCategory === category.id
+                      className={`px-4 py-2 rounded-lg transition-all flex items-center space-x-2 ${selectedCategory === category.id
                           ? 'bg-indigo-600 text-white'
                           : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                      }`}
+                        }`}
                     >
                       <span>{category.icon}</span>
                       <span className="text-sm font-medium">{category.name}</span>
@@ -538,24 +453,23 @@ export default function StaffSalesPage() {
               </div>
             )}
 
-            {/* No Warehouse Selected */}
-            {!loading && !selectedWarehouse && (
+            {/* No Warehouse */}
+            {!loading && !myWarehouse && (
               <div className="bg-white/80 backdrop-blur-sm rounded-xl p-12 shadow-sm border border-gray-200/50 text-center">
                 <AlertCircle className="w-16 h-16 text-amber-500 mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">No Warehouse Selected</h3>
-                <p className="text-gray-600">Please select a warehouse to view inventory</p>
+                <h3 className="text-lg font-semibold text-gray-900 mb-2">No Warehouse Assigned</h3>
+                <p className="text-gray-600">Please contact your administrator to assign you to a warehouse</p>
               </div>
             )}
 
             {/* Products Grid */}
-            {!loading && selectedWarehouse && (
+            {!loading && myWarehouse && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {filteredProducts.map(product => (
                   <div
                     key={product.id}
-                    className={`bg-white/80 backdrop-blur-sm rounded-xl p-4 shadow-sm border border-gray-200/50 hover:shadow-md transition-all ${
-                      product.stock === 0 ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-                    }`}
+                    className={`bg-white/80 backdrop-blur-sm rounded-xl p-4 shadow-sm border border-gray-200/50 hover:shadow-md transition-all ${product.stock === 0 ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                      }`}
                     onClick={() => product.stock > 0 && addToCart(product)}
                   >
                     <div className="flex items-start space-x-4">
@@ -566,16 +480,15 @@ export default function StaffSalesPage() {
                             <h3 className="font-semibold text-gray-900">{product.name}</h3>
                             <p className="text-xs text-gray-500 font-medium">{product.brand}</p>
                           </div>
-                          <span className={`text-xs px-2 py-1 rounded-full font-medium whitespace-nowrap ml-2 ${
-                            product.stock === 0 ? 'bg-gray-100 text-gray-700' :
-                            product.stock > 50 ? 'bg-green-100 text-green-700' :
-                            product.stock > 10 ? 'bg-yellow-100 text-yellow-700' :
-                            'bg-red-100 text-red-700'
-                          }`}>
+                          <span className={`text-xs px-2 py-1 rounded-full font-medium whitespace-nowrap ml-2 ${product.stock === 0 ? 'bg-gray-100 text-gray-700' :
+                              product.stock > 50 ? 'bg-green-100 text-green-700' :
+                                product.stock > 10 ? 'bg-yellow-100 text-yellow-700' :
+                                  'bg-red-100 text-red-700'
+                            }`}>
                             {product.stock === 0 ? 'Out of Stock' : `${product.stock} in stock`}
                           </span>
                         </div>
-                        
+
                         <div className="flex flex-wrap gap-1 mb-2">
                           {product.color && (
                             <span className="text-xs px-2 py-0.5 bg-gray-100 text-gray-700 rounded">
@@ -592,20 +505,10 @@ export default function StaffSalesPage() {
                               {product.ram} RAM
                             </span>
                           )}
-                          {product.size && (
-                            <span className="text-xs px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded">
-                              {product.size}
-                            </span>
-                          )}
-                          {product.capacity && (
-                            <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded">
-                              {product.capacity}
-                            </span>
-                          )}
                         </div>
-                        
+
                         <p className="text-xs text-gray-600 mb-2 line-clamp-2">{product.description}</p>
-                        
+
                         <div className="flex items-center justify-between">
                           <div>
                             <p className="text-lg font-bold text-indigo-600">₹{product.price.toLocaleString('en-IN')}</p>
@@ -619,7 +522,7 @@ export default function StaffSalesPage() {
               </div>
             )}
 
-            {!loading && filteredProducts.length === 0 && selectedWarehouse && (
+            {!loading && filteredProducts.length === 0 && myWarehouse && (
               <div className="bg-white/80 backdrop-blur-sm rounded-xl p-12 shadow-sm border border-gray-200/50 text-center">
                 <Package className="w-16 h-16 text-gray-400 mx-auto mb-4" />
                 <h3 className="text-lg font-semibold text-gray-900 mb-2">No products found</h3>
@@ -708,22 +611,20 @@ export default function StaffSalesPage() {
                 <div className="flex gap-2 mb-3">
                   <button
                     onClick={() => setDiscountType('percentage')}
-                    className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
-                      discountType === 'percentage'
+                    className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all ${discountType === 'percentage'
                         ? 'bg-indigo-600 text-white'
                         : 'bg-gray-100 text-gray-700'
-                    }`}
+                      }`}
                   >
                     <Percent className="w-4 h-4 inline mr-1" />
                     Percentage
                   </button>
                   <button
                     onClick={() => setDiscountType('fixed')}
-                    className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
-                      discountType === 'fixed'
+                    className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all ${discountType === 'fixed'
                         ? 'bg-indigo-600 text-white'
                         : 'bg-gray-100 text-gray-700'
-                    }`}
+                      }`}
                   >
                     <IndianRupee className="w-4 h-4 inline mr-1" />
                     Fixed
@@ -758,28 +659,28 @@ export default function StaffSalesPage() {
                     {showCustomerForm ? 'Hide' : 'Add'}
                   </button>
                 </div>
-                
+
                 {showCustomerForm && (
                   <div className="space-y-3">
                     <input
                       type="text"
                       placeholder="Customer Name"
                       value={customerInfo.name}
-                      onChange={(e) => setCustomerInfo({...customerInfo, name: e.target.value})}
+                      onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
                     />
                     <input
                       type="tel"
                       placeholder="Phone Number"
                       value={customerInfo.phone}
-                      onChange={(e) => setCustomerInfo({...customerInfo, phone: e.target.value})}
+                      onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
                     />
                     <input
                       type="email"
                       placeholder="Email (Optional)"
                       value={customerInfo.email}
-                      onChange={(e) => setCustomerInfo({...customerInfo, email: e.target.value})}
+                      onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
@@ -794,24 +695,24 @@ export default function StaffSalesPage() {
                 <div className="space-y-3">
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-600">Subtotal ({salesStats.cartItems} items)</span>
-                    <span className="font-medium">₹{calculateSubtotal().toLocaleString('en-IN', {maximumFractionDigits: 2})}</span>
+                    <span className="font-medium">₹{calculateSubtotal().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                   </div>
                   {discount > 0 && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-600">
                         Discount {discountType === 'percentage' ? `(${discount}%)` : ''}
                       </span>
-                      <span className="font-medium text-green-600">-₹{calculateDiscount().toLocaleString('en-IN', {maximumFractionDigits: 2})}</span>
+                      <span className="font-medium text-green-600">-₹{calculateDiscount().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-600">GST (18%)</span>
-                    <span className="font-medium">₹{calculateTax().toLocaleString('en-IN', {maximumFractionDigits: 2})}</span>
+                    <span className="font-medium">₹{calculateTax().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                   </div>
                   <div className="pt-3 border-t border-gray-200">
                     <div className="flex justify-between">
                       <span className="text-lg font-bold text-gray-900">Total</span>
-                      <span className="text-2xl font-bold text-indigo-600">₹{calculateTotal().toLocaleString('en-IN', {maximumFractionDigits: 2})}</span>
+                      <span className="text-2xl font-bold text-indigo-600">₹{calculateTotal().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                     </div>
                   </div>
                 </div>
@@ -838,46 +739,43 @@ export default function StaffSalesPage() {
                 <CreditCard className="w-8 h-8 text-indigo-600" />
               </div>
               <h2 className="text-2xl font-bold text-gray-900 mb-2">Complete Payment</h2>
-              <p className="text-3xl font-bold text-indigo-600">₹{calculateTotal().toLocaleString('en-IN', {maximumFractionDigits: 2})}</p>
+              <p className="text-3xl font-bold text-indigo-600">₹{calculateTotal().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
               <p className="text-sm text-gray-500 mt-2">{salesStats.cartItems} items</p>
             </div>
 
             <div className="space-y-4 mb-6">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2 text-black">
                   <button
                     onClick={() => setPaymentMethod('cash')}
-                    className={`p-3 rounded-lg border-2 transition-all ${
-                      paymentMethod === 'cash'
+                    className={`p-3 rounded-lg border-2 transition-all ${paymentMethod === 'cash'
                         ? 'border-indigo-600 bg-indigo-50'
                         : 'border-gray-300 hover:border-gray-400'
-                    }`}
+                      }`}
                   >
                     <IndianRupee className="w-6 h-6 mx-auto mb-1" />
                     <span className="text-xs font-medium">Cash</span>
                   </button>
                   <button
                     onClick={() => setPaymentMethod('card')}
-                    className={`p-3 rounded-lg border-2 transition-all ${
-                      paymentMethod === 'card'
+                    className={`p-3 rounded-lg border-2 transition-all ${paymentMethod === 'card'
                         ? 'border-indigo-600 bg-indigo-50'
                         : 'border-gray-300 hover:border-gray-400'
-                    }`}
+                      }`}
                   >
                     <CreditCard className="w-6 h-6 mx-auto mb-1" />
                     <span className="text-xs font-medium">Card</span>
                   </button>
                   <button
                     onClick={() => setPaymentMethod('upi')}
-                    className={`p-3 rounded-lg border-2 transition-all ${
-                      paymentMethod === 'upi'
+                    className={`p-3 rounded-lg border-2 transition-all ${paymentMethod === 'upi'
                         ? 'border-indigo-600 bg-indigo-50'
                         : 'border-gray-300 hover:border-gray-400'
-                    }`}
+                      }`}
                   >
                     <svg className="w-6 h-6 mx-auto mb-1" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
                     </svg>
                     <span className="text-xs font-medium">UPI</span>
                   </button>
@@ -890,17 +788,17 @@ export default function StaffSalesPage() {
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-600">Subtotal:</span>
-                    <span>₹{calculateSubtotal().toLocaleString('en-IN', {maximumFractionDigits: 2})}</span>
+                    <span>₹{calculateSubtotal().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                   </div>
                   {discount > 0 && (
                     <div className="flex justify-between text-green-600">
                       <span>Discount:</span>
-                      <span>-₹{calculateDiscount().toLocaleString('en-IN', {maximumFractionDigits: 2})}</span>
+                      <span>-₹{calculateDiscount().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
                     <span className="text-gray-600">GST (18%):</span>
-                    <span>₹{calculateTax().toLocaleString('en-IN', {maximumFractionDigits: 2})}</span>
+                    <span>₹{calculateTax().toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                   </div>
                 </div>
               </div>

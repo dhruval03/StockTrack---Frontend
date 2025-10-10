@@ -13,7 +13,7 @@ import {
 } from '@/app/lib/inventoryApi'
 import { fetchAllWarehouses } from '@/app/lib/warehouseApi'
 import { getAuth, logout } from '@/app/utils/auth'
-
+ 
 export default function MergedInventoryPage() {
     const [inventory, setInventory] = useState([])
     const [filteredInventory, setFilteredInventory] = useState([])

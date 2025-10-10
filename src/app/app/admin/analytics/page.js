@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { 
     BarChart3, 
     TrendingUp, 
@@ -8,84 +8,91 @@ import {
     Package, 
     Users, 
     ShoppingCart,
-    Calendar,
-    Filter,
     Download,
     RefreshCw,
-    Eye,
-    AlertCircle,
-    CheckCircle
+    AlertCircle
 } from 'lucide-react'
+
+// Update this import path based on your project structure
+// import { fetchCompleteAnalytics } from '@/lib/api/analytics'
+// import { getAuth } from '@/app/utils/auth'
 
 export default function AnalysisPage() {
     const [timeFilter, setTimeFilter] = useState('THIS_MONTH')
     const [categoryFilter, setCategoryFilter] = useState('ALL')
-    const [loading, setLoading] = useState(false)
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState(null)
+    const [analyticsData, setAnalyticsData] = useState(null)
 
-    // Static analytics data
-    const [analyticsData] = useState({
-        overview: {
-            totalRevenue: 156789.50,
-            totalOrders: 2847,
-            totalProducts: 156,
-            totalCustomers: 1293,
-            revenueGrowth: 12.5,
-            ordersGrowth: 8.3,
-            productsGrowth: 5.2,
-            customersGrowth: 15.7
-        },
-        salesTrend: [
-            { month: 'Jan', revenue: 12500, orders: 245 },
-            { month: 'Feb', revenue: 15200, orders: 289 },
-            { month: 'Mar', revenue: 18900, orders: 334 },
-            { month: 'Apr', revenue: 16700, orders: 298 },
-            { month: 'May', revenue: 21300, orders: 387 },
-            { month: 'Jun', revenue: 19800, orders: 356 },
-            { month: 'Jul', revenue: 23400, orders: 421 },
-            { month: 'Aug', revenue: 25100, orders: 445 },
-        ],
-        topProducts: [
-            { id: 1, name: 'Wireless Headphones', category: 'Electronics', sales: 1234, revenue: 98720, growth: 23.5 },
-            { id: 2, name: 'Office Chair', category: 'Furniture', sales: 567, revenue: 56700, growth: 15.2 },
-            { id: 3, name: 'Smartphone Case', category: 'Accessories', sales: 2341, revenue: 45680, growth: 8.7 },
-            { id: 4, name: 'Bluetooth Speaker', category: 'Electronics', sales: 891, revenue: 42300, growth: 19.3 },
-            { id: 5, name: 'Laptop Bag', category: 'Accessories', sales: 456, revenue: 28900, growth: -5.2 }
-        ],
-        categoryBreakdown: [
-            { category: 'Electronics', revenue: 78450, percentage: 45.2, orders: 1245, growth: 18.5 },
-            { category: 'Furniture', revenue: 52340, percentage: 30.1, orders: 678, growth: 12.3 },
-            { category: 'Accessories', revenue: 42890, percentage: 24.7, orders: 924, growth: 7.8 }
-        ],
-        inventoryAnalysis: {
-            totalItems: 156,
-            inStock: 132,
-            lowStock: 18,
-            outOfStock: 6,
-            totalValue: 245600,
-            turnoverRate: 4.2,
-            averageAge: 45
-        },
-        customerInsights: {
-            newCustomers: 187,
-            returningCustomers: 1106,
-            retentionRate: 78.5,
-            averageOrderValue: 87.50,
-            customerLifetimeValue: 342.75
-        },
-        recentActivity: [
-            { id: 1, type: 'order', description: 'New order #ORD-2024-1234', amount: 299.99, time: '2 minutes ago', status: 'success' },
-            { id: 2, type: 'inventory', description: 'Low stock alert: Wireless Headphones', amount: null, time: '15 minutes ago', status: 'warning' },
-            { id: 3, type: 'customer', description: 'New customer registration', amount: null, time: '32 minutes ago', status: 'info' },
-            { id: 4, type: 'order', description: 'Order #ORD-2024-1233 completed', amount: 156.75, time: '1 hour ago', status: 'success' },
-            { id: 5, type: 'inventory', description: 'Stock updated: Office Chair', amount: null, time: '2 hours ago', status: 'info' },
-        ]
-    })
+    // Fetch analytics data
+    const fetchAnalytics = async () => {
+        setLoading(true)
+        setError(null)
+        
+        try {
+            // Get auth token from localStorage
+            const token = localStorage.getItem('token')
+            
+            if (!token) {
+                throw new Error('No authentication token found. Please login again.')
+            }
+
+            // Get API base URL
+            const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api'
+            const url = `${BASE_URL}/analytics/complete?timeFilter=${timeFilter}&categoryFilter=${categoryFilter}`
+            
+            // console.log('Fetching analytics from:', url)
+            // console.log('Token:', token.substring(0, 20) + '...')
+            
+            const response = await fetch(url, {
+                method: 'GET',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                }
+            })
+
+            console.log('📡 Response status:', response.status)
+            console.log('📡 Response ok:', response.ok)
+
+            // Get response text first for debugging
+            const responseText = await response.text()
+            console.log('📄 Raw response:', responseText)
+
+            if (!response.ok) {
+                let errorMessage = `Server error: ${response.status}`
+                
+                try {
+                    const errorData = JSON.parse(responseText)
+                    console.error('❌ Error data:', errorData)
+                    errorMessage = errorData.message || errorData.error || errorMessage
+                } catch (e) {
+                    console.error('❌ Could not parse error response:', e)
+                    errorMessage = `${errorMessage} - ${responseText}`
+                }
+                
+                throw new Error(errorMessage)
+            }
+
+            // Parse successful response
+            const data = JSON.parse(responseText)
+            console.log('✅ Analytics data received:', data)
+            setAnalyticsData(data)
+        } catch (err) {
+            console.error('💥 Error fetching analytics:', err)
+            console.error('💥 Error stack:', err.stack)
+            setError(err.message)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    useEffect(() => {
+        fetchAnalytics()
+    }, [timeFilter, categoryFilter])
 
     const handleRefresh = () => {
-        setLoading(true)
-        setTimeout(() => {
-            setLoading(false)
-        }, 1500)
+        fetchAnalytics()
     }
 
     const getGrowthIcon = (growth) => {
@@ -114,25 +121,63 @@ export default function AnalysisPage() {
     const getActivityBadgeClass = (status) => {
         switch (status) {
             case 'success':
-                return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+                return 'bg-green-100 text-green-800'
             case 'warning':
-                return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200'
+                return 'bg-yellow-100 text-yellow-800'
             case 'info':
-                return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200'
+                return 'bg-blue-100 text-blue-800'
             default:
-                return 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200'
+                return 'bg-gray-100 text-gray-800'
         }
     }
 
-    if (loading) {
+    if (loading && !analyticsData) {
         return (
-            <div className="min-h-screen bg-background transition-colors duration-300">
+            <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-emerald-50">
                 <div className="flex items-center justify-center min-h-screen">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+                    <div className="text-center">
+                        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+                        <p className="text-gray-600">Loading analytics...</p>
+                    </div>
                 </div>
             </div>
         )
     }
+
+    if (error) {
+        return (
+            <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-emerald-50">
+                <div className="flex items-center justify-center min-h-screen">
+                    <div className="bg-white rounded-lg shadow-lg p-8 max-w-md">
+                        <div className="text-red-600 mb-4">
+                            <AlertCircle className="w-12 h-12 mx-auto" />
+                        </div>
+                        <h3 className="text-xl font-bold text-gray-900 mb-2">Error Loading Analytics</h3>
+                        <p className="text-gray-600 mb-4">{error}</p>
+                        <div className="space-y-2">
+                            <button
+                                onClick={fetchAnalytics}
+                                className="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-all"
+                            >
+                                Try Again
+                            </button>
+                            <button
+                                onClick={() => {
+                                    localStorage.clear()
+                                    window.location.href = '/public/login'
+                                }}
+                                className="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded-lg transition-all"
+                            >
+                                Go to Login
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        )
+    }
+
+    if (!analyticsData) return null
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-emerald-50">
@@ -141,19 +186,20 @@ export default function AnalysisPage() {
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-4">
-                            <div className="inventory-card p-3 shadow-sm">
-                                <BarChart3 className="w-7 h-7 text-primary" />
+                            <div className="bg-white p-3 rounded-xl shadow-sm">
+                                <BarChart3 className="w-7 h-7 text-blue-600" />
                             </div>
                             <div>
-                                <h1 className="text-3xl font-bold text-black">Analytics Dashboard</h1>
-                                <p className="text-base text-secondary mt-1">Monitor your business performance and insights</p>
+                                <h1 className="text-3xl font-bold text-gray-900">Analytics Dashboard</h1>
+                                <p className="text-base text-gray-600 mt-1">Monitor your business performance and insights</p>
                             </div>
                         </div>
                         <button
                             onClick={handleRefresh}
-                            className="bg-primary hover:bg-accent text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-all font-medium shadow-sm hover:shadow-md"
+                            disabled={loading}
+                            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-all font-medium shadow-sm hover:shadow-md"
                         >
-                            <RefreshCw className="w-4 h-4" />
+                            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
                             Refresh
                         </button>
                     </div>
@@ -162,13 +208,13 @@ export default function AnalysisPage() {
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
                 {/* Controls */}
-                <div className="inventory-card p-6 mb-8 shadow-sm">
+                <div className="bg-white rounded-xl p-6 mb-8 shadow-sm">
                     <div className="flex flex-col sm:flex-row gap-4 sm:items-center sm:justify-between">
                         <div className="flex flex-col sm:flex-row gap-4">
                             <select
                                 value={timeFilter}
                                 onChange={(e) => setTimeFilter(e.target.value)}
-                                className="px-4 py-3 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                                className="px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition-all"
                             >
                                 <option value="THIS_WEEK">This Week</option>
                                 <option value="THIS_MONTH">This Month</option>
@@ -180,7 +226,7 @@ export default function AnalysisPage() {
                             <select
                                 value={categoryFilter}
                                 onChange={(e) => setCategoryFilter(e.target.value)}
-                                className="px-4 py-3 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                                className="px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition-all"
                             >
                                 <option value="ALL">All Categories</option>
                                 <option value="Electronics">Electronics</option>
@@ -198,9 +244,9 @@ export default function AnalysisPage() {
 
                 {/* Overview Stats */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                    <div className="inventory-card p-6 shadow-sm">
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
                         <div className="flex items-center justify-between mb-4">
-                            <div className="w-12 h-12 bg-green-100 dark:bg-green-900 rounded-full flex items-center justify-center">
+                            <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
                                 <IndianRupee className="w-6 h-6 text-green-600" />
                             </div>
                             <div className="flex items-center gap-1">
@@ -211,14 +257,14 @@ export default function AnalysisPage() {
                             </div>
                         </div>
                         <div>
-                            <p className="text-sm font-medium text-secondary mb-1">Total Revenue</p>
-                            <p className="text-3xl font-bold text-foreground">₹{analyticsData.overview.totalRevenue.toLocaleString()}</p>
+                            <p className="text-sm font-medium text-gray-600 mb-1">Total Revenue</p>
+                            <p className="text-3xl font-bold text-gray-900">₹{analyticsData.overview.totalRevenue.toLocaleString()}</p>
                         </div>
                     </div>
 
-                    <div className="inventory-card p-6 shadow-sm">
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
                         <div className="flex items-center justify-between mb-4">
-                            <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900 rounded-full flex items-center justify-center">
+                            <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
                                 <ShoppingCart className="w-6 h-6 text-blue-600" />
                             </div>
                             <div className="flex items-center gap-1">
@@ -229,14 +275,14 @@ export default function AnalysisPage() {
                             </div>
                         </div>
                         <div>
-                            <p className="text-sm font-medium text-secondary mb-1">Total Orders</p>
-                            <p className="text-3xl font-bold text-foreground">{analyticsData.overview.totalOrders.toLocaleString()}</p>
+                            <p className="text-sm font-medium text-gray-600 mb-1">Total Orders</p>
+                            <p className="text-3xl font-bold text-gray-900">{analyticsData.overview.totalOrders.toLocaleString()}</p>
                         </div>
                     </div>
 
-                    <div className="inventory-card p-6 shadow-sm">
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
                         <div className="flex items-center justify-between mb-4">
-                            <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900 rounded-full flex items-center justify-center">
+                            <div className="w-12 h-12 bg-purple-100 rounded-full flex items-center justify-center">
                                 <Package className="w-6 h-6 text-purple-600" />
                             </div>
                             <div className="flex items-center gap-1">
@@ -247,14 +293,14 @@ export default function AnalysisPage() {
                             </div>
                         </div>
                         <div>
-                            <p className="text-sm font-medium text-secondary mb-1">Total Products</p>
-                            <p className="text-3xl font-bold text-foreground">{analyticsData.overview.totalProducts}</p>
+                            <p className="text-sm font-medium text-gray-600 mb-1">Total Products</p>
+                            <p className="text-3xl font-bold text-gray-900">{analyticsData.overview.totalProducts}</p>
                         </div>
                     </div>
 
-                    <div className="inventory-card p-6 shadow-sm">
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
                         <div className="flex items-center justify-between mb-4">
-                            <div className="w-12 h-12 bg-orange-100 dark:bg-orange-900 rounded-full flex items-center justify-center">
+                            <div className="w-12 h-12 bg-orange-100 rounded-full flex items-center justify-center">
                                 <Users className="w-6 h-6 text-orange-600" />
                             </div>
                             <div className="flex items-center gap-1">
@@ -265,8 +311,8 @@ export default function AnalysisPage() {
                             </div>
                         </div>
                         <div>
-                            <p className="text-sm font-medium text-secondary mb-1">Total Customers</p>
-                            <p className="text-3xl font-bold text-foreground">{analyticsData.overview.totalCustomers.toLocaleString()}</p>
+                            <p className="text-sm font-medium text-gray-600 mb-1">Total Customers</p>
+                            <p className="text-3xl font-bold text-gray-900">{analyticsData.overview.totalCustomers.toLocaleString()}</p>
                         </div>
                     </div>
                 </div>
@@ -274,55 +320,58 @@ export default function AnalysisPage() {
                 {/* Charts Section */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
                     {/* Sales Trend Chart */}
-                    <div className="inventory-card p-6 shadow-sm">
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
                         <div className="flex items-center justify-between mb-6">
-                            <h3 className="text-xl font-bold text-foreground">Sales Trend</h3>
-                            <div className="flex items-center gap-2 text-sm text-secondary">
-                                <div className="w-3 h-3 bg-primary rounded-full"></div>
+                            <h3 className="text-xl font-bold text-gray-900">Sales Trend</h3>
+                            <div className="flex items-center gap-2 text-sm text-gray-600">
+                                <div className="w-3 h-3 bg-blue-600 rounded-full"></div>
                                 Revenue
-                                <div className="w-3 h-3 bg-accent rounded-full ml-4"></div>
+                                <div className="w-3 h-3 bg-green-600 rounded-full ml-4"></div>
                                 Orders
                             </div>
                         </div>
                         <div className="space-y-4">
-                            {analyticsData.salesTrend.map((data, index) => (
-                                <div key={index} className="flex items-center justify-between">
-                                    <div className="flex items-center gap-4 flex-1">
-                                        <span className="text-sm font-medium text-secondary w-8">{data.month}</span>
-                                        <div className="flex-1 flex items-center gap-2">
-                                            <div className="flex-1 bg-gray-200 rounded-full h-2 overflow-hidden">
-                                                <div 
-                                                    className="h-full bg-primary rounded-full transition-all duration-300"
-                                                    style={{ width: `${(data.revenue / 25100) * 100}%` }}
-                                                ></div>
+                            {analyticsData.salesTrend.map((data, index) => {
+                                const maxRevenue = Math.max(...analyticsData.salesTrend.map(d => d.revenue || 1))
+                                return (
+                                    <div key={index} className="flex items-center justify-between">
+                                        <div className="flex items-center gap-4 flex-1">
+                                            <span className="text-sm font-medium text-gray-600 w-8">{data.month}</span>
+                                            <div className="flex-1 flex items-center gap-2">
+                                                <div className="flex-1 bg-gray-200 rounded-full h-2 overflow-hidden">
+                                                    <div 
+                                                        className="h-full bg-blue-600 rounded-full transition-all duration-300"
+                                                        style={{ width: `${(data.revenue / maxRevenue) * 100}%` }}
+                                                    ></div>
+                                                </div>
+                                                <span className="text-sm font-semibold text-gray-900 w-16 text-right">
+                                                    ₹{(data.revenue / 1000).toFixed(1)}k
+                                                </span>
                                             </div>
-                                            <span className="text-sm font-semibold text-foreground w-16 text-right">
-                                                ₹{(data.revenue / 1000).toFixed(1)}k
-                                            </span>
+                                        </div>
+                                        <div className="ml-4 text-sm font-medium text-gray-600">
+                                            {data.orders} orders
                                         </div>
                                     </div>
-                                    <div className="ml-4 text-sm font-medium text-secondary">
-                                        {data.orders} orders
-                                    </div>
-                                </div>
-                            ))}
+                                )
+                            })}
                         </div>
                     </div>
 
                     {/* Category Breakdown */}
-                    <div className="inventory-card p-6 shadow-sm">
-                        <h3 className="text-xl font-bold text-foreground mb-6">Category Performance</h3>
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
+                        <h3 className="text-xl font-bold text-gray-900 mb-6">Category Performance</h3>
                         <div className="space-y-6">
                             {analyticsData.categoryBreakdown.map((category, index) => (
                                 <div key={index} className="space-y-2">
                                     <div className="flex items-center justify-between">
-                                        <span className="text-sm font-semibold text-foreground">{category.category}</span>
+                                        <span className="text-sm font-semibold text-gray-900">{category.category}</span>
                                         <div className="flex items-center gap-2">
-                                            <span className="text-sm font-medium text-secondary">{category.percentage}%</span>
+                                            <span className="text-sm font-medium text-gray-600">{category.percentage}%</span>
                                             <div className="flex items-center gap-1">
                                                 {getGrowthIcon(category.growth)}
                                                 <span className={`text-xs font-semibold ${getGrowthColor(category.growth)}`}>
-                                                    {category.growth}%
+                                                    {Math.abs(category.growth).toFixed(1)}%
                                                 </span>
                                             </div>
                                         </div>
@@ -330,12 +379,12 @@ export default function AnalysisPage() {
                                     <div className="flex items-center gap-4">
                                         <div className="flex-1 bg-gray-200 rounded-full h-2 overflow-hidden">
                                             <div 
-                                                className="h-full bg-gradient-to-r from-primary to-accent rounded-full transition-all duration-500"
+                                                className="h-full bg-gradient-to-r from-blue-600 to-green-600 rounded-full transition-all duration-500"
                                                 style={{ width: `${category.percentage}%` }}
                                             ></div>
                                         </div>
                                     </div>
-                                    <div className="flex items-center justify-between text-xs text-secondary">
+                                    <div className="flex items-center justify-between text-xs text-gray-600">
                                         <span>₹{category.revenue.toLocaleString()} revenue</span>
                                         <span>{category.orders} orders</span>
                                     </div>
@@ -348,39 +397,39 @@ export default function AnalysisPage() {
                 {/* Top Products & Inventory Analysis */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
                     {/* Top Products */}
-                    <div className="lg:col-span-2 inventory-card p-6 shadow-sm">
-                        <h3 className="text-xl font-bold text-foreground mb-6">Top Performing Products</h3>
+                    <div className="lg:col-span-2 bg-white rounded-xl p-6 shadow-sm">
+                        <h3 className="text-xl font-bold text-gray-900 mb-6">Top Performing Products</h3>
                         <div className="overflow-x-auto">
                             <table className="w-full">
                                 <thead>
-                                    <tr className="border-b border-border">
-                                        <th className="text-left py-3 text-sm font-semibold text-secondary">Product</th>
-                                        <th className="text-left py-3 text-sm font-semibold text-secondary">Sales</th>
-                                        <th className="text-left py-3 text-sm font-semibold text-secondary">Revenue</th>
-                                        <th className="text-left py-3 text-sm font-semibold text-secondary">Growth</th>
+                                    <tr className="border-b border-gray-200">
+                                        <th className="text-left py-3 text-sm font-semibold text-gray-600">Product</th>
+                                        <th className="text-left py-3 text-sm font-semibold text-gray-600">Sales</th>
+                                        <th className="text-left py-3 text-sm font-semibold text-gray-600">Revenue</th>
+                                        <th className="text-left py-3 text-sm font-semibold text-gray-600">Growth</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-border">
+                                <tbody className="divide-y divide-gray-100">
                                     {analyticsData.topProducts.map((product, index) => (
-                                        <tr key={product.id} className="hover:bg-muted/50 transition-colors">
+                                        <tr key={product.id} className="hover:bg-gray-50 transition-colors">
                                             <td className="py-4">
                                                 <div className="flex items-center gap-3">
-                                                    <div className="w-8 h-8 bg-gradient-to-r from-primary to-accent text-white rounded-full flex items-center justify-center text-sm font-semibold">
+                                                    <div className="w-8 h-8 bg-gradient-to-r from-blue-600 to-green-600 text-white rounded-full flex items-center justify-center text-sm font-semibold">
                                                         {index + 1}
                                                     </div>
                                                     <div>
-                                                        <div className="font-semibold text-foreground text-sm">{product.name}</div>
-                                                        <div className="text-xs text-secondary">{product.category}</div>
+                                                        <div className="font-semibold text-gray-900 text-sm">{product.name}</div>
+                                                        <div className="text-xs text-gray-600">{product.category}</div>
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td className="py-4 text-foreground font-medium">{product.sales}</td>
-                                            <td className="py-4 text-foreground font-medium">₹{product.revenue.toLocaleString()}</td>
+                                            <td className="py-4 text-gray-900 font-medium">{product.sales}</td>
+                                            <td className="py-4 text-gray-900 font-medium">₹{product.revenue.toLocaleString()}</td>
                                             <td className="py-4">
                                                 <div className="flex items-center gap-1">
                                                     {getGrowthIcon(product.growth)}
                                                     <span className={`text-sm font-semibold ${getGrowthColor(product.growth)}`}>
-                                                        {Math.abs(product.growth)}%
+                                                        {Math.abs(product.growth).toFixed(1)}%
                                                     </span>
                                                 </div>
                                             </td>
@@ -392,46 +441,46 @@ export default function AnalysisPage() {
                     </div>
 
                     {/* Inventory Quick Stats */}
-                    <div className="inventory-card p-6 shadow-sm">
-                        <h3 className="text-xl font-bold text-foreground mb-6">Inventory Overview</h3>
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
+                        <h3 className="text-xl font-bold text-gray-900 mb-6">Inventory Overview</h3>
                         <div className="space-y-6">
                             <div className="text-center">
-                                <div className="text-3xl font-bold text-foreground mb-2">
+                                <div className="text-3xl font-bold text-gray-900 mb-2">
                                     ₹{analyticsData.inventoryAnalysis.totalValue.toLocaleString()}
                                 </div>
-                                <div className="text-sm text-secondary">Total Inventory Value</div>
+                                <div className="text-sm text-gray-600">Total Inventory Value</div>
                             </div>
                             
                             <div className="grid grid-cols-2 gap-4">
-                                <div className="text-center p-4 bg-green-50 dark:bg-green-900/20 rounded-lg">
+                                <div className="text-center p-4 bg-green-50 rounded-lg">
                                     <div className="text-2xl font-bold text-green-600 mb-1">
                                         {analyticsData.inventoryAnalysis.inStock}
                                     </div>
-                                    <div className="text-xs text-green-700 dark:text-green-300">In Stock</div>
+                                    <div className="text-xs text-green-700">In Stock</div>
                                 </div>
-                                <div className="text-center p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
+                                <div className="text-center p-4 bg-yellow-50 rounded-lg">
                                     <div className="text-2xl font-bold text-yellow-600 mb-1">
                                         {analyticsData.inventoryAnalysis.lowStock}
                                     </div>
-                                    <div className="text-xs text-yellow-700 dark:text-yellow-300">Low Stock</div>
+                                    <div className="text-xs text-yellow-700">Low Stock</div>
                                 </div>
                             </div>
 
                             <div className="space-y-3">
                                 <div className="flex items-center justify-between">
-                                    <span className="text-sm text-secondary">Turnover Rate</span>
-                                    <span className="text-sm font-semibold text-foreground">
+                                    <span className="text-sm text-gray-600">Turnover Rate</span>
+                                    <span className="text-sm font-semibold text-gray-900">
                                         {analyticsData.inventoryAnalysis.turnoverRate}x
                                     </span>
                                 </div>
                                 <div className="flex items-center justify-between">
-                                    <span className="text-sm text-secondary">Avg. Age</span>
-                                    <span className="text-sm font-semibold text-foreground">
+                                    <span className="text-sm text-gray-600">Avg. Age</span>
+                                    <span className="text-sm font-semibold text-gray-900">
                                         {analyticsData.inventoryAnalysis.averageAge} days
                                     </span>
                                 </div>
                                 <div className="flex items-center justify-between">
-                                    <span className="text-sm text-secondary">Out of Stock</span>
+                                    <span className="text-sm text-gray-600">Out of Stock</span>
                                     <span className="text-sm font-semibold text-red-600">
                                         {analyticsData.inventoryAnalysis.outOfStock} items
                                     </span>
@@ -444,39 +493,39 @@ export default function AnalysisPage() {
                 {/* Customer Insights & Recent Activity */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                     {/* Customer Insights */}
-                    <div className="inventory-card p-6 shadow-sm">
-                        <h3 className="text-xl font-bold text-foreground mb-6">Customer Insights</h3>
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
+                        <h3 className="text-xl font-bold text-gray-900 mb-6">Customer Insights</h3>
                         <div className="grid grid-cols-2 gap-6 mb-6">
-                            <div className="text-center p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+                            <div className="text-center p-4 bg-blue-50 rounded-lg">
                                 <div className="text-2xl font-bold text-blue-600 mb-1">
                                     {analyticsData.customerInsights.newCustomers}
                                 </div>
-                                <div className="text-xs text-blue-700 dark:text-blue-300">New Customers</div>
+                                <div className="text-xs text-blue-700">New Customers</div>
                             </div>
-                            <div className="text-center p-4 bg-green-50 dark:bg-green-900/20 rounded-lg">
+                            <div className="text-center p-4 bg-green-50 rounded-lg">
                                 <div className="text-2xl font-bold text-green-600 mb-1">
                                     {analyticsData.customerInsights.returningCustomers}
                                 </div>
-                                <div className="text-xs text-green-700 dark:text-green-300">Returning</div>
+                                <div className="text-xs text-green-700">Returning</div>
                             </div>
                         </div>
                         
                         <div className="space-y-4">
                             <div className="flex items-center justify-between">
-                                <span className="text-sm text-secondary">Retention Rate</span>
+                                <span className="text-sm text-gray-600">Retention Rate</span>
                                 <span className="text-sm font-bold text-green-600">
                                     {analyticsData.customerInsights.retentionRate}%
                                 </span>
                             </div>
                             <div className="flex items-center justify-between">
-                                <span className="text-sm text-secondary">Avg. Order Value</span>
-                                <span className="text-sm font-semibold text-foreground">
+                                <span className="text-sm text-gray-600">Avg. Order Value</span>
+                                <span className="text-sm font-semibold text-gray-900">
                                     ₹{analyticsData.customerInsights.averageOrderValue}
                                 </span>
                             </div>
                             <div className="flex items-center justify-between">
-                                <span className="text-sm text-secondary">Customer LTV</span>
-                                <span className="text-sm font-semibold text-foreground">
+                                <span className="text-sm text-gray-600">Customer LTV</span>
+                                <span className="text-sm font-semibold text-gray-900">
                                     ₹{analyticsData.customerInsights.customerLifetimeValue}
                                 </span>
                             </div>
@@ -484,20 +533,20 @@ export default function AnalysisPage() {
                     </div>
 
                     {/* Recent Activity */}
-                    <div className="inventory-card p-6 shadow-sm">
-                        <h3 className="text-xl font-bold text-foreground mb-6">Recent Activity</h3>
+                    <div className="bg-white rounded-xl p-6 shadow-sm">
+                        <h3 className="text-xl font-bold text-gray-900 mb-6">Recent Activity</h3>
                         <div className="space-y-4">
                             {analyticsData.recentActivity.map((activity) => (
-                                <div key={activity.id} className="flex items-start gap-4 p-4 hover:bg-muted/30 rounded-lg transition-colors">
+                                <div key={activity.id} className="flex items-start gap-4 p-4 hover:bg-gray-50 rounded-lg transition-colors">
                                     <div className="mt-1">
                                         {getActivityIcon(activity.type)}
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <div className="text-sm font-medium text-foreground mb-1">
+                                        <div className="text-sm font-medium text-gray-900 mb-1">
                                             {activity.description}
                                         </div>
                                         <div className="flex items-center justify-between">
-                                            <span className="text-xs text-secondary">{activity.time}</span>
+                                            <span className="text-xs text-gray-600">{activity.time}</span>
                                             {activity.amount && (
                                                 <span className="text-sm font-semibold text-green-600">
                                                     ₹{activity.amount}
