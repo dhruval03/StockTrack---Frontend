@@ -1,7 +1,7 @@
 'use client';
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, PieChart, Pie, Cell
 } from 'recharts'
 import {
@@ -14,20 +14,17 @@ export default function AdminDashboard() {
   // Sample data - in real app this would come from API
   const [dashboardData, setDashboardData] = useState({
     stats: {
-      totalProducts: 1247,
-      totalValue: 2847650.50,
-      lowStockItems: 23,
-      outOfStockItems: 8,
-      totalOrders: 156,
-      pendingOrders: 12,
-      totalSuppliers: 45,
-      activeSuppliers: 38
+      totalProducts: 3,
+      totalValue: 9900.50,
+      lowStockItems: 3,
+      outOfStockItems: 2,
+      totalOrders: 11,
+      pendingOrders: 0,
     },
     trends: {
       productsChange: 12.5,
       valueChange: 8.3,
       ordersChange: -3.2,
-      suppliersChange: 5.1
     }
   })
 
@@ -46,7 +43,6 @@ export default function AdminDashboard() {
     { name: 'Electronics', value: 45, color: '#3B82F6' },
     { name: 'Furniture', value: 30, color: '#8B5CF6' },
     { name: 'Accessories', value: 15, color: '#F59E0B' },
-    { name: 'Office Supplies', value: 10, color: '#10B981' }
   ]
 
   const topProducts = [
@@ -60,7 +56,6 @@ export default function AdminDashboard() {
   const recentAlerts = [
     { id: 1, type: 'low_stock', message: 'Office Chair is running low (8 items left)', time: '2 hours ago', severity: 'warning' },
     { id: 2, type: 'out_of_stock', message: 'Laptop Bag is out of stock', time: '4 hours ago', severity: 'error' },
-    { id: 3, type: 'supplier', message: 'New shipment from Tech Distributors Inc arriving tomorrow', time: '6 hours ago', severity: 'info' },
     { id: 4, type: 'order', message: '12 new orders received today', time: '8 hours ago', severity: 'success' }
   ]
 
@@ -157,19 +152,7 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="inventory-card p-6 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-secondary mb-1">Active Suppliers</p>
-                <p className="text-3xl font-bold text-purple-600">{dashboardData.stats.activeSuppliers}</p>
-                <div className="flex items-center mt-2">
-                  <ArrowUp className="w-4 h-4 text-green-600 mr-1" />
-                  <span className="text-sm text-green-600 font-medium">{dashboardData.trends.suppliersChange}%</span>
-                </div>
-              </div>
-              <Users className="w-10 h-10 text-purple-600" />
-            </div>
-          </div>
+          
         </div>
 
         {/* Alert Stats */}
@@ -196,7 +179,7 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="inventory-card p-6 shadow-sm border-l-4 border-blue-500">
+          {/* <div className="inventory-card p-6 shadow-sm border-l-4 border-blue-500">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-secondary mb-1">Pending Orders</p>
@@ -204,7 +187,7 @@ export default function AdminDashboard() {
               </div>
               <Calendar className="w-8 h-8 text-blue-600" />
             </div>
-          </div>
+          </div> */}
         </div>
 
         {/* Charts Section */}

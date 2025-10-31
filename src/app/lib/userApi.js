@@ -24,7 +24,10 @@ export const createUser = async (data) => {
   const res = await fetch(`${BASE_URL}/admin/user/add`, {
     method: 'POST',
     headers: getHeaders(),
-    body: JSON.stringify(data),
+    body: JSON.stringify({
+      ...data,
+      warehouseId: data.warehouseId ? parseInt(data.warehouseId) : undefined
+    }),
   })
   if (!res.ok) throw new Error('Failed to create user')
   return await res.json()
@@ -34,7 +37,10 @@ export const updateUser = async (id, data) => {
   const res = await fetch(`${BASE_URL}/admin/user/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
-    body: JSON.stringify(data),
+    body: JSON.stringify({
+      ...data,
+      warehouseId: data.warehouseId ? parseInt(data.warehouseId) : undefined
+    }),
   })
   if (!res.ok) throw new Error('Failed to update user')
   return await res.json()

@@ -1,6 +1,6 @@
 'use client';
 
-import { Menu, Bell, ChevronDown, X, User, Moon, Sun } from 'lucide-react';
+import { Menu, ChevronDown, X, User, Moon, Sun } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { getAuth, logout } from '@/app/utils/auth';
@@ -9,7 +9,6 @@ import { useTheme } from '@/app/app/Components/contexts/ThemeContext';
 export default function Header({ onMenuClick, isSidebarOpen }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [user, setUser] = useState(null);
-  const [notificationCount] = useState(3); // Example notification count
   const { isDarkMode, toggleDarkMode } = useTheme(); // Use the theme context
 
   const toggleDropdown = () => setDropdownOpen((prev) => !prev);
@@ -116,25 +115,6 @@ export default function Header({ onMenuClick, isSidebarOpen }) {
             />
           </div>
         </button>
-
-        {/* Notifications */}
-        <div className="relative">
-          <button
-            className={`relative p-2 lg:p-2.5 rounded-xl transition-all duration-200 ease-in-out transform hover:scale-105 active:scale-95 ${
-              isDarkMode
-                ? 'bg-slate-800/40 text-slate-400 hover:text-emerald-400 hover:bg-slate-800/80 border border-slate-700/30'
-                : 'bg-slate-100/50 text-slate-600 hover:text-emerald-600 hover:bg-emerald-50 border border-slate-200/40'
-            }`}
-            aria-label="Notifications"
-          >
-            <Bell className="w-5 h-5" />
-            {notificationCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-gradient-to-r from-red-500 to-red-600 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center shadow-lg animate-pulse ring-2 ring-white dark:ring-slate-900">
-                {notificationCount > 9 ? '9+' : notificationCount}
-              </span>
-            )}
-          </button>
-        </div>
 
         {/* User Dropdown */}
         <div className="relative user-dropdown">

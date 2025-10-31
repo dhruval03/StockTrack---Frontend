@@ -7,17 +7,17 @@ import { useRouter, usePathname } from 'next/navigation';
 import {
     LayoutDashboard,
     Users,
-    Settings,
-    Bell,
     BarChart3,
     Package,
-    Heart,
     Wallet,
     UserCheck,
     ClipboardList,
     LogOut,
-    Moon,
-    Sun
+    TrendingUp,
+    Store,
+    Tags,
+    Bell,
+    ClipboardCheck
 } from 'lucide-react';
 
 const roleBasedLinks = {
@@ -33,24 +33,29 @@ const roleBasedLinks = {
             icon: <Users className="w-5 h-5" />
         },
         {
-            label: 'Settings',
-            href: '/app/settings',
-            icon: <Settings className="w-5 h-5" />
+            label: 'Manage Warehouse',
+            href: '/app/admin/warehouses-management',
+            icon: <Store className="w-5 h-5" />
         },
         {
-            label: 'Notifications',
-            href: '/app/notifications',
+            label: 'Manage Categories',
+            href: '/app/admin/categories-management',
+            icon: <Tags className="w-5 h-5" />
+        },
+        {
+            label: 'Inventory',
+            href: '/app/admin/inventory-management',
+            icon: <Package className="w-5 h-5" />
+        },
+        {
+            label: 'Stock Request',
+            href: '/app/admin/stock-request',
             icon: <Bell className="w-5 h-5" />
         },
         {
             label: 'Analytics',
             href: '/app/admin/analytics',
             icon: <BarChart3 className="w-5 h-5" />
-        },
-        {
-            label: 'Inventory',
-            href: '/app/admin/inventory-management',
-            icon: <Package className="w-5 h-5" />
         },
         {
             label: 'Wallets',
@@ -65,9 +70,14 @@ const roleBasedLinks = {
             icon: <BarChart3 className="w-5 h-5" />
         },
         {
-            label: 'Team Tasks',
-            href: '/app/tasks',
+            label: 'Team Management',
+            href: '/app/manager/team',
             icon: <UserCheck className="w-5 h-5" />
+        },
+        {
+            label: 'Inventory',
+            href: '/app/manager/inventory-management',
+            icon: <Package className="w-5 h-5" />
         },
     ],
     STAFF: [
@@ -76,11 +86,16 @@ const roleBasedLinks = {
             href: '/app/staff/dashboard',
             icon: <LayoutDashboard className="w-5 h-5" />
         },
+        // {
+        //     label: 'My Tasks',
+        //     href: '/app/staff/task',
+        //     icon: <ClipboardList className="w-5 h-5" />
+        // },
         {
-            label: 'My Tasks',
-            href: '/app/staff/task',
-            icon: <ClipboardList className="w-5 h-5" />
-        },
+            label: 'Sales',
+            href: '/app/staff/sales',
+            icon: <TrendingUp className='w-5 h-5'/>
+        }
     ],
 };
 
